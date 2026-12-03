@@ -7,7 +7,7 @@ export const hyperliquidConfig: BrokerConfig = {
     input?.environment === "live"
       ? "https://api.hyperliquid.xyz"
       : "https://api.hyperliquid-testnet.xyz",
-  // get_candle uses public market data, so no auth headers are needed.
+  // Market data and account reads use public info requests, so no auth headers are needed.
   makeAuthHeaders: () => ({}),
   operations: hyperliquidOperations,
 };

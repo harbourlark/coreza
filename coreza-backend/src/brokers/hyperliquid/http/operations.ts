@@ -1,5 +1,5 @@
 import { RestClient } from "@siebly/hyperliquid-api";
-import type { Candle } from "@siebly/hyperliquid-api";
+import type { Candle, OpenOrder, SpotBalance, SpotMeta } from "@siebly/hyperliquid-api";
 import { Bar, BrokerOperation, toBarSeries } from "../../types";
 
 type HyperliquidInterval = Candle["i"];
@@ -42,6 +42,21 @@ function getClient(input: any): RestClient {
   return client;
 }
 
+const ACCOUNT_ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
+
+/**
+ * Account reads use the saved public account address, so no key is needed.
+ * Testnet is the default; only environment "live" uses mainnet.
+ */
+function getAccountClient(input: any, creds: any) {
+  const accountAddress = String(creds?.account_address ?? "").trim();
+  if (!ACCOUNT_ADDRESS_PATTERN.test(accountAddress)) {
+    throw new Error("A valid Hyperliquid account address is required");
+  }
+  const client = new RestClient({ testnet: input?.environment !== "live", accountAddress });
+  return { client, accountAddress };
+}
+
 /** Parses a node date field (epoch ms or date string) to epoch ms. */
 function toTimestamp(value: unknown, field: string): number | undefined {
   if (value === undefined || value === null || value === "") return undefined;
@@ -61,6 +76,38 @@ export function fromHyperliquidCandle(c: Candle): Bar {
     volume: Number(c.v),
     trades: c.n,
     closeTime: c.T,
+  };
+}
+
+/** Maps a spot balance; available is the total minus what open orders hold. */
+export function fromHyperliquidSpotBalance(b: SpotBalance) {
+  const total = Number(b.total);
+  const hold = Number(b.hold);
+  return { coin: b.coin, total, hold, available: Number((total - hold).toFixed(8)) };
+}
+
+/** Maps spot pair ids such as "@107" to names such as "HYPE/USDC". */
+export function getSpotPairNames(meta: SpotMeta): Map<string, string> {
+  const tokenNames = new Map(meta.tokens.map((t) => [t.index, t.name]));
+  return new Map(
+    meta.universe.map((pair) => [
+      pair.name,
+      `${tokenNames.get(pair.tokens[0])}/${tokenNames.get(pair.tokens[1])}`,
+    ]),
+  );
+}
+
+/** Maps an open order to the shared order shape; side "B" is a bid. */
+export function fromHyperliquidOpenOrder(o: OpenOrder, pairNames: Map<string, string>) {
+  return {
+    order_id: o.oid,
+    client_order_id: o.cloid ?? null,
+    symbol: pairNames.get(o.coin) ?? o.coin,
+    side: o.side === "B" ? "buy" : "sell",
+    price: Number(o.limitPx),
+    size: Number(o.sz),
+    original_size: Number(o.origSz ?? o.sz),
+    timestamp: o.timestamp,
   };
 }
 
@@ -105,6 +152,37 @@ export const hyperliquidOperations: Record<string, BrokerOperation> = {
 
       const bars = candles.slice(-limit).map(fromHyperliquidCandle);
       return toBarSeries(symbol, interval, bars);
+    },
+  },
+
+  get_account: {
+    method: "post",
+    path: "/info",
+    /** Spot token balances for the saved account address. */
+    execute: async ({ input, creds }) => {
+      const { client, accountAddress } = getAccountClient(input, creds);
+      const { balances } = await client.getSpotBalances();
+      return {
+        account_address: accountAddress,
+        balances: balances.map(fromHyperliquidSpotBalance),
+      };
+    },
+  },
+  get_orders: {
+    method: "post",
+    path: "/info",
+    /** Open spot orders for the saved account address. */
+    execute: async ({ input, creds }) => {
+      const { client, accountAddress } = getAccountClient(input, creds);
+      const [openOrders, spotMeta] = await Promise.all([
+        client.getOpenOrders(),
+        client.getSpotMetadata(),
+      ]);
+      const pairNames = getSpotPairNames(spotMeta);
+      const orders = openOrders
+        .filter((order) => pairNames.has(order.coin))
+        .map((order) => fromHyperliquidOpenOrder(order, pairNames));
+      return { account_address: accountAddress, orders };
     },
   },
 };

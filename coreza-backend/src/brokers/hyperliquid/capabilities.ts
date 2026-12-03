@@ -18,7 +18,7 @@ export const hyperliquidCapabilities: BrokerCapabilities = {
     symbolFirst: true,
   },
 
-  // Spot candles are public, so only the account address is stored.
+  // Spot market data and account reads are public, so only the account address is stored.
   credentialValidation: {
     requiredFields: [
       {
@@ -32,6 +32,6 @@ export const hyperliquidCapabilities: BrokerCapabilities = {
   assetTypes: ["spot"],
 
   toolDescriptions: {
-    data: "Get Hyperliquid spot market data including candles.",
+    data: "Get Hyperliquid spot market data including candles, plus spot balances and open orders for the saved account address.",
   },
 };

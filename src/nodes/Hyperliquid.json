@@ -99,6 +99,14 @@
         {
           "name": "Get Candle",
           "id": "get_candle"
+        },
+        {
+          "name": "Get Account",
+          "id": "get_account"
+        },
+        {
+          "name": "Get Open Orders",
+          "id": "get_orders"
         }
       ],
       "default": "get_candle",
